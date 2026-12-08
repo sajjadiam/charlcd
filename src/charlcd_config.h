@@ -11,6 +11,23 @@
 #ifndef CHARLCD_CONFIG_H
 #define CHARLCD_CONFIG_H
 
+/** @brief Major component of the library's semantic version. */
+#define CHARLCD_VERSION_MAJOR 0
+/** @brief Minor component of the library's semantic version. */
+#define CHARLCD_VERSION_MINOR 1
+/** @brief Patch component of the library's semantic version. */
+#define CHARLCD_VERSION_PATCH 0
+
+/* Stringification helpers; not application configuration options. */
+#define CHARLCD_VERSION_STRINGIFY_IMPL(value) #value
+#define CHARLCD_VERSION_STRINGIFY(value) CHARLCD_VERSION_STRINGIFY_IMPL(value)
+
+/** @brief Library version as a string literal, with no mandatory runtime storage. */
+#define CHARLCD_VERSION_STRING \
+    CHARLCD_VERSION_STRINGIFY(CHARLCD_VERSION_MAJOR) "." \
+    CHARLCD_VERSION_STRINGIFY(CHARLCD_VERSION_MINOR) "." \
+    CHARLCD_VERSION_STRINGIFY(CHARLCD_VERSION_PATCH)
+
 /** @brief Synchronous execution with bounded waits. */
 #define CHARLCD_MODE_BLOCKING (0U)
 
