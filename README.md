@@ -1,6 +1,7 @@
 # CharLCD
 
 [![CharLCD CI](https://github.com/sajjadiam/charlcd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sajjadiam/charlcd/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A lightweight, modular, hardware-independent C11 library for HD44780-compatible
 character LCDs, with configurable blocking and cooperative non-blocking
@@ -261,4 +262,6 @@ module in the induction-furnace firmware project.
 
 ## License
 
-Not yet specified. No open-source license has been granted by this README.
+CharLCD is licensed under the [MIT License](LICENSE).
+
+Copyright (c) 2026 sajjadiam.
