@@ -1,106 +1,264 @@
-# charlcd
+# CharLCD
 
-A lightweight, modular, hardware-independent C11 library for HD44780-compatible character LCDs in embedded systems.
+[![CharLCD CI](https://github.com/sajjadiam/charlcd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sajjadiam/charlcd/actions/workflows/ci.yml)
 
-> **Status:** Initial design and repository setup. The features below are development targets, not implemented or validated capabilities. No release is available yet.
+A lightweight, modular, hardware-independent C11 library for HD44780-compatible
+character LCDs, with configurable blocking and cooperative non-blocking
+execution optimized for embedded systems.
 
-## Project goals
+**Status:** Implemented and software-tested; initial release pending.
+Physical validation of this standalone library has not yet been performed.
+The initial hardware target is a 16x2 module with a direct parallel interface.
 
-- Minimize linked Flash footprint, static RAM, per-instance RAM and stack usage.
-- Provide compile-time selectable blocking and cooperative non-blocking execution models.
-- Support different display geometries through configurable dimensions and DDRAM address mapping.
-- Keep the portable core independent of any MCU, HAL, SDK or RTOS.
-- Support independent LCD instances without dynamic memory allocation.
-- Provide explicit error handling, bounded waits and recoverable operation.
-- Keep optional features removable at build time.
+## Features
 
-## Planned feature scope
+- Direct 4-bit and 8-bit parallel interfaces, with compile-time width selection.
+- Blocking or cooperative non-blocking execution, selected at build time.
+- Write-only operation with RW grounded; optional busy-flag polling.
+- Configurable single-controller geometry, including split-row DDRAM mapping.
+- Cursor positioning, character and buffer writes, line padding and row wrapping.
+- Display, cursor, blink and entry-mode control, plus eight 5x8 custom glyphs.
+- Optional backlight control and differential shadow framebuffer.
+- Explicit error reporting, bounded internal loops, abort and recovery.
+- Caller-owned storage and independent instances; no heap or internal queue.
+- No mandatory MCU, HAL, SDK, RTOS or formatted-I/O dependency in production code.
+- CMake builds, deterministic host tests, virtual-port examples and linked-size benchmarks.
 
-| Feature | Target |
-| --- | --- |
-| HD44780 and compatible controllers | v1 |
-| Direct parallel 4-bit and 8-bit interfaces | v1 |
-| Write-only operation (RW tied low) | v1 |
-| Optional busy-flag polling | v1 |
-| Configurable display geometry and DDRAM row mapping | v1 |
-| Blocking / non-blocking selection | v1 |
-| Optional shadow framebuffer (disabled by default) | v1 |
-| Custom characters, cursor and display control | v1 |
-| PCF8574 I2C expander backend | Future |
-| SPI adapter backend | Future |
-| Dual-controller modules (e.g. 40x4) | Future |
+Standard geometry presets are 8x1, 16x1, 8x2, 16x2, 16x4, 20x2, 20x4 and 40x2.
+The actual module's DDRAM mapping takes precedence over a preset. A split
+16x1 module requires explicit mapping. One controller supports at most
+80 visible cells. Typical dual-controller 40x4 modules are not supported.
 
-Initial single-controller geometry targets include 8x1, 8x2, 16x1, 16x2, 16x4, 20x2, 20x4 and 40x2, subject to the actual module's DDRAM mapping and controller limits. Dimensions alone do not identify the memory layout.
+## Quick start
 
-## Execution models
+Requirements: a C11 compiler and CMake 3.16 or newer for CMake builds.
+The example and test commands below use the CTest `--test-dir` option,
+which requires CMake 3.20 or newer. With older versions, run CTest from the
+corresponding build directory.
 
-**Blocking:** intended for small, resource-constrained applications. Operations finish or return an error within documented bounds. No indefinite polling, global interrupt masking or mandatory platform-specific delay API. A platform wait hook may yield the CPU when appropriate. Blocking calls still occupy the calling context until completion.
+Clone the repository:
 
-**Non-blocking:** intended for cooperative bare-metal and RTOS integration. The application services a bounded state machine using a monotonic time source. No busy waits, internal operation queue or required scheduler dependency. Accepted operations and completed operations are distinct.
-
-Only the selected execution model is built. Shared controller logic should be reused where doing so does not undermine the memory or timing objectives.
-
-## Architecture
-
-```text
-Application
-    |
-CharLCD public API
-    |
-HD44780 core / selected execution model
-    |
-Generic bus contract
-    |
-Parallel backend (4-bit / 8-bit)
-    |
-Application-provided GPIO and timing port
+```sh
+git clone https://github.com/sajjadiam/charlcd.git
+cd charlcd
 ```
 
-Future transport backends must preserve the timing and error contracts of the selected execution model. The core owns controller commands and display geometry; the backend owns electrical transfer sequencing.
+Build the default minimal static library:
 
-An optional shadow framebuffer keeps track of successfully written characters and permits differential updates instead of rewriting the full display. Its memory and code are excluded when disabled. Loss of synchronization must invalidate the shadow state.
-
-## Memory and performance
-
-Optimization is measurement-driven. The existing character LCD implementation is the baseline for comparison.
-
-- No heap allocation, recursion or mandatory formatted I/O or logging in the core.
-- Compile out unused execution models, transports and optional features.
-- Evaluate size-oriented optimization and link-time optimization on representative embedded builds.
-- Measure linked Flash size, static and per-instance RAM, stack usage, blocking latency, non-blocking service cost and display update time.
-- Preserve datasheet timing margins, error handling and portability when optimizing.
-
-No numerical memory or performance targets have been established yet.
-
-## Planned repository layout
-
-```text
-src/          Portable C source and headers
-ports/        Optional platform adapters
-examples/     Integration examples
-tests/        Host tests, mocks and fixtures
-docs/         Coding guidelines, architecture and roadmap
-.github/      CI workflows
-README.md     Project overview
+```sh
+cmake -S . -B build/minimal -DCMAKE_BUILD_TYPE=MinSizeRel
+cmake --build build/minimal --config MinSizeRel
 ```
 
-Source and header files will be colocated in the flat `src/` directory. The layout follows the [DRV8701_lib coding guidelines](https://github.com/sajjadiam/DRV8701_lib/blob/main/docs/CODING_GUIDELINES.md), adapted for character LCDs. The implementation is derived from the author's existing induction-furnace firmware LCD module.
+Build the full non-blocking configuration:
+
+```sh
+cmake -S . -B build/full -DCMAKE_BUILD_TYPE=MinSizeRel -DCHARLCD_MODE=NON_BLOCKING -DCHARLCD_PARALLEL_WIDTH=BOTH -DCHARLCD_ENABLE_BUSY_FLAG=ON -DCHARLCD_ENABLE_BACKLIGHT=ON -DCHARLCD_ENABLE_SHADOW_BUFFER=ON
+cmake --build build/full --config MinSizeRel
+```
+
+For integration into an existing CMake project:
+
+```cmake
+add_subdirectory(libs/charlcd)
+target_link_libraries(application PRIVATE charlcd::charlcd)
+```
+
+For manual IDE builds (including Keil), add `src/` to the include path and
+compile `src/charlcd.c` and `src/charlcd_parallel.c` as C11. Apply identical
+configuration macros to every translation unit, including the application
+and port. No platform-specific source is required by the library itself.
+
+### Build configuration
+
+| Option | CMake values | Manual C values | Default |
+| --- | --- | --- | --- |
+| `CHARLCD_MODE` | BLOCKING / NON_BLOCKING | 0 / 1 | BLOCKING (0) |
+| `CHARLCD_PARALLEL_WIDTH` | 4 / 8 / BOTH | 4 / 8 / 12 | 4 |
+| `CHARLCD_ENABLE_BUSY_FLAG` | OFF / ON | 0 / 1 | OFF (0) |
+| `CHARLCD_ENABLE_BACKLIGHT` | OFF / ON | 0 / 1 | OFF (0) |
+| `CHARLCD_ENABLE_SHADOW_BUFFER` | OFF / ON | 0 / 1 | OFF (0) |
+| `CHARLCD_STRICT_WARNINGS` | OFF / ON | Toolchain flags | ON |
+
+The first five settings affect public declarations and memory layouts.
+CMake propagates them to consumers through the library target. Clean and
+rebuild dependent objects when changing configuration; do not mix
+incompatible archives and headers. Compiled-in optional capabilities may
+also be disabled for individual instances where applicable.
+
+### Run the host examples
+
+The examples use a virtual GPIO port and clock; no LCD or board is required.
+
+```sh
+cmake -S examples -B build/example-blocking -DCMAKE_BUILD_TYPE=MinSizeRel
+cmake --build build/example-blocking --config MinSizeRel
+ctest --test-dir build/example-blocking -C MinSizeRel -V
+```
+
+```sh
+cmake -S examples -B build/example-nonblocking -DCMAKE_BUILD_TYPE=MinSizeRel -DCHARLCD_MODE=NON_BLOCKING
+cmake --build build/example-nonblocking --config MinSizeRel
+ctest --test-dir build/example-nonblocking -C MinSizeRel -V
+```
+
+See [blocking_example.c](examples/blocking_example.c) and
+[nonblocking_example.c](examples/nonblocking_example.c). The non-blocking
+example uses an application-owned state machine and services the LCD once
+per simulated scheduler tick. Neither example is a hardware port.
+
+## Architecture and execution
+
+```text
+Application / serialized owner
+             |
+       charlcd.h
+             |
+   HD44780 controller core
+             |
+       charlcd_bus.h
+             |
+   Parallel backend (4 / 8 bit)
+             |
+ Application GPIO / time port
+             |
+            LCD
+```
+
+The core owns controller commands, logical geometry, timing policy, cache
+and recovery. The parallel backend owns electrical transfer sequencing.
+The application supplies GPIO and monotonic microsecond timing callbacks,
+physical resource ownership and storage for the instances and descriptors.
+
+| Property | Blocking | Non-blocking |
+| --- | --- | --- |
+| OK from an operation request | Completed | Accepted |
+| Progress | Inside the call | Application calls charlcd_process() |
+| Port wait callback | Required | Not compiled |
+| Pending operation | Synchronous local state | One retained operation |
+| Internal queue | None | None |
+
+Blocking calls occupy their caller until completion. Internal loops are
+finite, but elapsed-time bounds depend on valid clocks and bounded port
+callbacks. Non-blocking calls do not intentionally wait; the application
+must provide adequate service cadence and handle terminal results.
+
+Binding configuration does not access hardware. Descriptors are borrowed
+and must remain valid, immutable and at fixed addresses. Asynchronous text
+and frame sources must remain valid and unchanged until the terminal result
+or acceptance of a preempting abort. Each instance has one serialized owner;
+the library is not inherently thread-safe or ISR-safe.
+
+The optional shadow cache uses caller-provided storage of one byte per
+visible cell (32 bytes for 16x2). It skips known unchanged cells and is
+invalidated when synchronization is lost. It is not physical readback.
+Recovery clears DDRAM and reapplies initialization settings; the application
+must restore desired text and custom characters.
+
+For actual hardware integration, follow the
+[usage guide](docs/USAGE.md) and [porting guide](docs/PORTING.md).
+
+## Measured memory footprint
+
+Reference measurements use Cortex-M0, Clang/LLD 17, `-Oz`, section garbage
+collection and a fixed 16x2 virtual-port application. Values are in bytes.
+
+| Profile | Flash, no LTO | Flash, LTO | Static RAM, no LTO | Static RAM, LTO |
+| --- | ---: | ---: | ---: | ---: |
+| Blocking Minimal | 3836 | 2868 | 36 | 44 |
+| Blocking Full | 5310 | 3820 | 68 | 76 |
+| Non-blocking Minimal | 4434 | 3802 | 80 | 80 |
+| Non-blocking Full | 5886 | 4920 | 112 | 112 |
+
+Minimal: four-bit, all optional features disabled. Full: both widths
+compiled, busy flag, backlight and shadow enabled; the benchmark instance
+uses four-bit transport.
+
+These are linked reference workload estimates (text + data for flash,
+data + bss for static RAM), not library-only sizes or guaranteed MCU memory
+requirements. The workload and virtual port are included; MCU startup,
+vector table, actual hardware port and stack are excluded. Full profiles
+include a 32-byte shadow array. Static RAM with LTO is not necessarily
+smaller than without LTO.
+
+See [BENCHMARKS.md](docs/BENCHMARKS.md) for the measured revision, compiler
+stack frames, optimization history, limitations and reproduction commands.
 
 ## Verification
 
-Host tests will cover both execution models, geometry and DDRAM mapping, parallel transport, timing, counter wraparound, invalid inputs, timeouts, recovery, multiple instances and optional feature combinations. GCC and Clang builds with strict warnings and sanitizers are planned.
+The CI workflow runs the four host tests across all 48 configurations with
+GCC and Clang plus UBSan, two representative Clang ASan+UBSan configurations,
+and 48 Cortex-M0 static-archive cross builds. A complete workflow schedules
+98 host builds (392 CTest executions) and 48 ARM cross builds.
+The badge above reports the current workflow status, not hardware validation.
 
-Physical validation is independent of development. The initial hardware target is a 16x2 LCD with a direct parallel interface. The application owner will provide the MCU-specific port and record hardware test results when available. Hardware validation of this standalone library has not been performed.
+Run the host tests independently of the embedded build:
 
-This library is not a safety function. An application must not depend on LCD availability for protection or safe shutdown.
+```sh
+cmake -S tests -B build/host -DCMAKE_BUILD_TYPE=MinSizeRel
+cmake --build build/host --config MinSizeRel
+ctest --test-dir build/host -C MinSizeRel --output-on-failure
+```
+
+For supported GCC/Clang host toolchains, configure
+`-DCHARLCD_TEST_SANITIZERS=UBSAN` or
+`-DCHARLCD_TEST_SANITIZERS=ASAN_UBSAN` to instrument both library and tests.
+
+Test coverage includes modular time arithmetic, GPIO timing and sequencing,
+fault injection, DDRAM/CGRAM behavior, geometry, cache updates, timeout,
+abort and recovery, and end-to-end integration through a virtual HD44780
+GPIO model. Example smoke tests are separate from the current CI workflow.
+
+Software simulation, cross compilation and reference ELF linking do not
+establish physical LCD behavior, target WCET or complete worst-case stack
+usage. The application owner must validate the hardware port and module.
+This library is not a safety function; equipment protection and safe
+shutdown must not depend on display availability.
+
+## Repository layout
+
+```text
+src/          Portable core, parallel backend and public headers
+tests/        Host unit and integration tests; standalone CMake project
+examples/     Runnable virtual-port examples; standalone CMake project
+benchmarks/   Reference workload and Python measurement runner
+docs/         Architecture, usage, porting and engineering documentation
+.github/      CI workflow
+CMakeLists.txt
+README.md
+```
+
+## Documentation
+
+| Document | Purpose |
+| --- | --- |
+| [Architecture](docs/ARCHITECTURE.md) | Layer contracts, timing, lifecycle and ownership |
+| [Usage](docs/USAGE.md) | Setup, public API examples and recovery |
+| [Porting](docs/PORTING.md) | GPIO, clock, electrical interface and commissioning |
+| [Benchmarks](docs/BENCHMARKS.md) | Linked memory measurements and optimization history |
+| [Coding guidelines](docs/CODING_GUIDELINES.md) | C11 conventions and development requirements |
+| [Public controller API](src/charlcd.h) | Authoritative function declarations and contracts |
+| [Parallel interface](src/charlcd_parallel.h) | GPIO backend configuration and callback contracts |
+
+## Future development
+
+Not implemented: I2C (PCF8574) and SPI backends, dual-controller displays,
+and board-specific hardware ports. These are possible extensions, not
+promises of availability or a release schedule. Physical validation of the
+initial direct-parallel 16x2 target remains open.
 
 ## References
 
-- Hitachi HD44780U (LCD-II) controller datasheet; module-specific datasheets take precedence where applicable.
-- [ISO C11 public committee draft (N1570)](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf).
+- [Hitachi HD44780U datasheet](https://cdn.sparkfun.com/assets/9/5/f/7/b/HD44780.pdf).
+  Module-specific datasheets take precedence where applicable.
+- [ISO C11 committee draft N1570](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf).
 - [Doxygen documentation conventions](https://www.doxygen.nl/manual/docblocks.html).
-- [DRV8701_lib coding guidelines](https://github.com/sajjadiam/DRV8701_lib/blob/main/docs/CODING_GUIDELINES.md).
+- [DRV8701_lib coding guidelines](https://github.com/sajjadiam/DRV8701_lib/blob/main/docs/CODING_GUIDELINES.md),
+  adapted for CharLCD.
+
+The implementation is derived from the author's existing character LCD
+module in the induction-furnace firmware project.
 
 ## License
 
-Not yet specified.
+Not yet specified. No open-source license has been granted by this README.
