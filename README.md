@@ -7,7 +7,10 @@ A lightweight, modular, hardware-independent C11 library for HD44780-compatible
 character LCDs, with configurable blocking and cooperative non-blocking
 execution optimized for embedded systems.
 
-**Status:** Implemented and software-tested; initial release pending.
+**Version:** 0.1.0 (initial development, software-tested).
+See [CHANGELOG.md](CHANGELOG.md) for changes and the
+[Releases page](https://github.com/sajjadiam/charlcd/releases) for published versions.
+Public API compatibility is not guaranteed during 0.x development.
 Physical validation of this standalone library has not yet been performed.
 The initial hardware target is a 16x2 module with a direct parallel interface.
 
@@ -86,6 +89,28 @@ CMake propagates them to consumers through the library target. Clean and
 rebuild dependent objects when changing configuration; do not mix
 incompatible archives and headers. Compiled-in optional capabilities may
 also be disabled for individual instances where applicable.
+
+### Version information
+
+The public configuration header defines the semantic version at compile time:
+
+```c
+#include "charlcd.h"
+
+#define APP_CHARLCD_VERSION CHARLCD_VERSION_STRING
+
+#if CHARLCD_VERSION_MAJOR == 0 && CHARLCD_VERSION_MINOR == 1
+/* Application code for the 0.1 API. */
+#endif
+```
+
+`CHARLCD_VERSION_MAJOR`, `CHARLCD_VERSION_MINOR`, and `CHARLCD_VERSION_PATCH`
+are integer macros. `CHARLCD_VERSION_STRING` expands to the corresponding
+string literal (currently `"0.1.0"`). No runtime storage or function is required
+unless the application uses the version string. CMake reads the same numeric
+macros from `src/charlcd_config.h` for its project version; do not override them
+as application configuration options. Version numbers follow
+[Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 ### Run the host examples
 
@@ -189,8 +214,20 @@ stack frames, optimization history, limitations and reproduction commands.
 
 The CI workflow runs the four host tests across all 48 configurations with
 GCC and Clang plus UBSan, two representative Clang ASan+UBSan configurations,
-and 48 Cortex-M0 static-archive cross builds. A complete workflow schedules
-98 host builds (392 CTest executions) and 48 ARM cross builds.
+and 48 Cortex-M0 static-archive cross builds. The workflow also runs both
+virtual-port examples with GCC and Clang, all three parallel width selections,
+and optional features collectively off or on.
+
+| CI coverage | Builds | CTest executions |
+| --- | ---: | ---: |
+| GCC and Clang with UBSan | 96 | 384 |
+| Clang with ASan+UBSan | 2 | 8 |
+| Host example smoke tests | 24 | 24 |
+| Cortex-M0 static archives | 48 | 0 |
+| Total | 170 | 416 |
+
+All 16 jobs completed successfully in the
+[version-synchronized CI run](https://github.com/sajjadiam/charlcd/actions/runs/48017725798).
 The badge above reports the current workflow status, not hardware validation.
 
 Run the host tests independently of the embedded build:
@@ -208,7 +245,8 @@ For supported GCC/Clang host toolchains, configure
 Test coverage includes modular time arithmetic, GPIO timing and sequencing,
 fault injection, DDRAM/CGRAM behavior, geometry, cache updates, timeout,
 abort and recovery, and end-to-end integration through a virtual HD44780
-GPIO model. Example smoke tests are separate from the current CI workflow.
+GPIO model. Example smoke tests check build and execution of the sample
+applications; they do not replace the unit and integration test matrix.
 
 Software simulation, cross compilation and reference ELF linking do not
 establish physical LCD behavior, target WCET or complete worst-case stack
@@ -225,7 +263,10 @@ examples/     Runnable virtual-port examples; standalone CMake project
 benchmarks/   Reference workload and Python measurement runner
 docs/         Architecture, usage, porting and engineering documentation
 .github/      CI workflow
+.gitignore    Generated artifact exclusions
 CMakeLists.txt
+CHANGELOG.md
+LICENSE
 README.md
 ```
 
@@ -238,6 +279,7 @@ README.md
 | [Porting](docs/PORTING.md) | GPIO, clock, electrical interface and commissioning |
 | [Benchmarks](docs/BENCHMARKS.md) | Linked memory measurements and optimization history |
 | [Coding guidelines](docs/CODING_GUIDELINES.md) | C11 conventions and development requirements |
+| [Changelog](CHANGELOG.md) | Version history and verification notes |
 | [Public controller API](src/charlcd.h) | Authoritative function declarations and contracts |
 | [Parallel interface](src/charlcd_parallel.h) | GPIO backend configuration and callback contracts |
 
