@@ -1,0 +1,112 @@
+name: CharLCD PlatformIO
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: charlcd-platformio-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Package and native integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install PlatformIO Core
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pio-venv"
+          "$RUNNER_TEMP/pio-venv/bin/python" -m pip install platformio==6.2.0
+          echo "$RUNNER_TEMP/pio-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Pack and verify distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          pio --version
+          mkdir -p build/platformio
+          pio pkg pack --output build/platformio/charlcd.tar.gz
+          python3 - <<'PY'
+          import json
+          import re
+          import tarfile
+          from pathlib import Path
+
+          root = Path.cwd()
+          archive = root / "build/platformio/charlcd.tar.gz"
+          expected = {"library.json", "LICENSE", "README.md", "CHANGELOG.md",
+                      "CMakeLists.txt"}
+          for pattern in ("src/*.c", "src/*.h", "docs/*.md"):
+              expected.update(p.relative_to(root).as_posix()
+                              for p in root.glob(pattern))
+          with tarfile.open(archive, "r:gz") as package:
+              members = {m.name.removeprefix("./"): m for m in package.getmembers()
+                         if m.isfile()}
+              missing = expected - members.keys()
+              extra = members.keys() - expected
+              if missing or extra:
+                  raise SystemExit(f"Missing: {sorted(missing)}; extra: {sorted(extra)}")
+              for name in sorted(expected):
+                  data = package.extractfile(members[name]).read()
+                  if data != (root / name).read_bytes():
+                      raise SystemExit(f"Package content mismatch: {name}")
+              manifest = json.loads(package.extractfile(members["library.json"]).read())
+          header = (root / "src/charlcd_config.h").read_text(encoding="utf-8")
+          version = ".".join(re.search(
+              rf"^#define CHARLCD_VERSION_{part}\s+(\d+)\s*$",
+              header, re.M).group(1) for part in ("MAJOR", "MINOR", "PATCH"))
+          if manifest["version"] != version:
+              raise SystemExit("Manifest and C header versions differ")
+          print(f"Verified {len(expected)} files; version {version}")
+          PY
+
+      - name: Build and run independent C consumers of the package
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$PWD/build/platformio/charlcd.tar.gz"
+          for mode in blocking nonblocking; do
+            for profile in minimal full; do
+              dir="$RUNNER_TEMP/charlcd-$mode-$profile"
+              mkdir -p "$dir/src"
+              cp "examples/${mode}_example.c" "$dir/src/main.c"
+              mode_value=0
+              if [ "$mode" = nonblocking ]; then mode_value=1; fi
+              width=4
+              features=0
+              if [ "$profile" = full ]; then width=12; features=1; fi
+              cat > "$dir/platformio.ini" <<EOF
+          [env:native]
+          platform = platformio/native@1.2.1
+          lib_deps = file://$archive
+          build_flags =
+              -std=c11
+              -Wall
+              -Wextra
+              -Wpedantic
+              -Wconversion
+              -Wsign-conversion
+              -Werror
+              -DCHARLCD_MODE=$mode_value
+              -DCHARLCD_PARALLEL_WIDTH=$width
+              -DCHARLCD_ENABLE_BUSY_FLAG=$features
+              -DCHARLCD_ENABLE_BACKLIGHT=$features
+              -DCHARLCD_ENABLE_SHADOW_BUFFER=$features
+          EOF
+              echo "::group::$mode/$profile"
+              pio run -d "$dir"
+              "$dir/.pio/build/native/program"
+              echo "::endgroup::"
+            done
+          done
