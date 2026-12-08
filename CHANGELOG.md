@@ -3,9 +3,15 @@
 All notable changes to CharLCD will be documented in this file.
 
 The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/).
-The initial release version has not yet been assigned.
+This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
+During initial 0.y.z development, the public API is not guaranteed stable.
 
-## Unreleased
+## [Unreleased]
+
+## [0.1.0] - 2026-12-08
+
+Initial release preparation. The date above is the planned release date;
+publication requires the corresponding Git tag and GitHub Release.
 
 ### Added
 
@@ -33,6 +39,12 @@ The initial release version has not yet been assigned.
 - Cortex-M0 linked-size reference workload and Python benchmark runner,
   producing CSV measurements, ELF files, linker maps and input provenance.
 - Architecture, usage, porting, coding guidelines and benchmark documentation.
+- MIT licensing for the project, with license notice and README badge.
+- Compile-time semantic version macros and a derived version string in
+  `src/charlcd_config.h`; CMake derives its project version from the same header.
+- Repository ignore rules for generated build and benchmark artifacts.
+- CI smoke tests for both example programs with GCC and Clang, all three
+  parallel width selections, and optional features collectively off or on.
 
 ### Changed
 
@@ -57,8 +69,13 @@ The initial release version has not yet been assigned.
 - Host tests, sanitizer runs and cross compilation provide software
   verification. Physical LCD validation, target WCET and complete worst-case
   stack bounds remain outstanding.
-- The example smoke tests are separate from the current CI workflow.
+- The [CI run for the version-synchronized build](https://github.com/sajjadiam/charlcd/actions/runs/48017725798)
+  completed all 16 jobs successfully: 98 host unit/integration builds (392 CTest
+  executions), 24 example builds and smoke tests, and 48 Cortex-M0 archive
+  builds. The 24 example tests bring the CTest total to 416.
+- Version macros introduce no mandatory runtime storage. CMake configuration
+  rejects missing, duplicate or invalid numeric version definitions.
 - I2C/PCF8574, SPI, dual-controller displays and board-specific ports are not
-  implemented. No release or hardware qualification is implied by these notes.
+  implemented. Software test results do not imply hardware qualification.
 
 [Commit history on main](https://github.com/sajjadiam/charlcd/commits/main/)
