@@ -1,6 +1,24 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(charlcd LANGUAGES C)
+# The public header is the single source of truth for the release version.
+set(charlcd_version_header "${CMAKE_CURRENT_LIST_DIR}/src/charlcd_config.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${charlcd_version_header}")
+foreach(component IN ITEMS MAJOR MINOR PATCH)
+    set(version_prefix "^[ \t]*#[ \t]*define[ \t]+CHARLCD_VERSION_${component}")
+    file(STRINGS "${charlcd_version_header}" version_lines
+        REGEX "${version_prefix}([ \t]|$)")
+    list(LENGTH version_lines version_count)
+    if(NOT version_count EQUAL 1)
+        message(FATAL_ERROR "Expected exactly one CHARLCD_VERSION_${component} definition")
+    endif()
+    if(NOT version_lines MATCHES "${version_prefix}[ \t]+(0|[1-9][0-9]*)[ \t]*$")
+        message(FATAL_ERROR "Invalid CHARLCD_VERSION_${component}: use a decimal integer")
+    endif()
+    set(charlcd_version_${component} "${CMAKE_MATCH_1}")
+endforeach()
+
+project(charlcd VERSION "${charlcd_version_MAJOR}.${charlcd_version_MINOR}.${charlcd_version_PATCH}"
+    LANGUAGES C)
 
 # Build-wide settings must match charlcd_config.h and every consumer.
 set(CHARLCD_MODE "BLOCKING" CACHE STRING "Execution model: BLOCKING or NON_BLOCKING")
