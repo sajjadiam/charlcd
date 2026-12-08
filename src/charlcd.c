@@ -45,22 +45,14 @@ typedef struct {
     uint8_t value;
 } charlcd_action_t;
 
-/* The single-controller DDRAM has different address limits for N=0 and N=1. */
-static bool charlcd_address_valid(const charlcd_geometry_t *g, uint8_t address)
-{
-    if (g->line_mode == CHARLCD_LINE_MODE_1) {
-        return address <= 0x4FU;
-    }
-    return address <= 0x27U || (address >= 0x40U && address <= 0x67U);
-}
-
-/* Check one contiguous address range without permitting a bank crossing. */
+/* Check a positive-length range using an exclusive bank-end boundary. */
 static bool charlcd_range_valid(const charlcd_geometry_t *g, uint8_t start, uint8_t count)
 {
-    unsigned int end = (unsigned int)start + count - 1U;
-    return end <= UINT8_MAX && charlcd_address_valid(g, start) &&
-        charlcd_address_valid(g, (uint8_t)end) &&
-        (g->line_mode == CHARLCD_LINE_MODE_1 || ((start ^ end) & 0x40U) == 0U);
+    unsigned int end = (unsigned int)start + count;
+    if (g->line_mode == CHARLCD_LINE_MODE_1) {
+        return end <= 0x50U;
+    }
+    return end <= 0x28U || (start >= 0x40U && end <= 0x68U);
 }
 
 /* Return the width of one contiguous segment; a split row has two segments. */
