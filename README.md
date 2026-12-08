@@ -74,6 +74,38 @@ compile `src/charlcd.c` and `src/charlcd_parallel.c` as C11. Apply identical
 configuration macros to every translation unit, including the application
 and port. No platform-specific source is required by the library itself.
 
+### PlatformIO integration
+
+PlatformIO Core 6.2.0 packaging and native C11 integration are checked by
+[PlatformIO CI](https://github.com/sajjadiam/charlcd/actions/workflows/platformio.yml).
+Until Registry publication is confirmed, use the tested Git revision in your
+existing project's `platformio.ini` environment:
+
+```ini
+lib_deps =
+    https://github.com/sajjadiam/charlcd.git#5439fdca78718e9395852b2812cad7979517ab77
+
+build_flags =
+    -DCHARLCD_MODE=1
+    -DCHARLCD_PARALLEL_WIDTH=4
+    -DCHARLCD_ENABLE_BUSY_FLAG=0
+    -DCHARLCD_ENABLE_BACKLIGHT=0
+    -DCHARLCD_ENABLE_SHADOW_BUFFER=1
+```
+
+Select a C11-capable toolchain and compile CharLCD consumers as C, not C++.
+For an all-C Native environment, add `-std=c11` to the build flags. For
+mixed-language environments, configure the C language standard separately.
+The library does not provide direct C++ header compatibility in version 0.1.0.
+Framework-specific and physical-target PlatformIO integration remain unverified.
+All library and application translation units must use the same configuration
+macros. The example above selects cooperative non-blocking operation with a
+four-bit bus and optional shadow-buffer support.
+
+The package CI checks exported file contents and runs four independent native
+C consumers using the generated archive (both execution modes, minimal and full
+feature profiles). This is package and software validation, not target validation.
+
 ### Build configuration
 
 | Option | CMake values | Manual C values | Default |
