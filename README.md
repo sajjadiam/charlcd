@@ -8,12 +8,14 @@ A lightweight, modular, hardware-independent C11 library for HD44780-compatible
 character LCDs, with configurable blocking and cooperative non-blocking
 execution optimized for embedded systems.
 
-**Version:** 0.1.0 (initial development, software-tested).
+**Version:** 0.1.0 (initial development; software-tested and scoped hardware-tested).
 See [CHANGELOG.md](CHANGELOG.md) for changes and the
 [Releases page](https://github.com/sajjadiam/charlcd/releases) for published versions.
 Public API compatibility is not guaranteed during 0.x development.
-Physical validation of this standalone library has not yet been performed.
-The initial hardware target is a 16x2 module with a direct parallel interface.
+**Hardware validation:** isolated functional HIL passed on STM32G0B1 with a
+16x2 display, non-blocking four-bit write-only transport and shadow buffer
+(2026-12-08). See the [hardware validation report](docs/HARDWARE_VALIDATION.md).
+This is one tested configuration, not production qualification.
 
 ## Features
 
@@ -243,6 +245,38 @@ smaller than without LTO.
 See [BENCHMARKS.md](docs/BENCHMARKS.md) for the measured revision, compiler
 stack frames, optimization history, limitations and reproduction commands.
 
+## Hardware validation
+
+The unmodified v0.1.0 library passed an isolated functional test on a
+physical STM32G0B1 board. The 16x2 LCD operated concurrently with rotary
+encoder, key and buzzer services in a cooperative HMI test application.
+Busy-flag reads and backlight control were disabled; the shadow buffer
+used 32 caller-owned bytes.
+
+| Observed target diagnostic | Result |
+| --- | ---: |
+| Completed frame operations (including unchanged frames) | 851 |
+| Process calls | 56,274 |
+| Failed operations at live snapshot | 0 |
+| Invalid port callbacks at live snapshot | 0 |
+| Maximum observed process-service duration | 53 us |
+| Maximum observed service gap | 92 us |
+| Cumulative software-counted data nibbles | 222 |
+
+For this workload, 851 full 32-character frame rewrites would require
+54,464 data nibbles. The observed cumulative count was approximately 99.59%
+lower than that hypothetical data-only reference. This is not a measured
+shadow-disabled control run, a CPU savings estimate or a universal result.
+
+Initialization, visible text, unchanged-frame updates, clear/home, custom
+characters and explicit recovery passed the scoped functional session.
+The results combine debugger diagnostics and owner-confirmed observations;
+nominal timer measurements are not independent electrical measurements or
+WCET guarantees. The motor was disconnected and the power stage was not
+active. Other configurations and integrated product qualification remain open.
+See [HARDWARE_VALIDATION.md](docs/HARDWARE_VALIDATION.md) for provenance,
+configuration, individual test evidence and remaining qualification gates.
+
 ## Verification
 
 The CI workflow runs the four host tests across all 48 configurations with
@@ -328,6 +362,7 @@ assets. The output is under `build/doxygen-themed/`.
 | [Usage](docs/USAGE.md) | Setup, public API examples and recovery |
 | [Porting](docs/PORTING.md) | GPIO, clock, electrical interface and commissioning |
 | [Benchmarks](docs/BENCHMARKS.md) | Linked memory measurements and optimization history |
+| [Hardware validation](docs/HARDWARE_VALIDATION.md) | Scoped STM32G0B1 functional HIL evidence and limitations |
 | [Coding guidelines](docs/CODING_GUIDELINES.md) | C11 conventions and development requirements |
 | [Changelog](CHANGELOG.md) | Version history and verification notes |
 | [Public controller API](src/charlcd.h) | Authoritative function declarations and contracts |
@@ -336,9 +371,11 @@ assets. The output is under `build/doxygen-themed/`.
 ## Future development
 
 Not implemented: I2C (PCF8574) and SPI backends, dual-controller displays,
-and board-specific hardware ports. These are possible extensions, not
-promises of availability or a release schedule. Physical validation of the
-initial direct-parallel 16x2 target remains open.
+and bundled board-specific hardware ports. These are possible extensions,
+not promises of availability or a release schedule. Isolated functional
+validation of the non-blocking four-bit write-only 16x2 profile is complete;
+electrical timing, additional profiles and integrated product validation
+remain open.
 
 ## References
 
