@@ -22,12 +22,20 @@ enum {
     CHARLCD_ACT_WAIT, CHARLCD_ACT_READ
 };
 
-typedef struct {
-    uint16_t delay_us;
-    uint8_t kind;
-    uint8_t signal;
-    uint8_t value;
-} charlcd_parallel_action_t;
+/* Internal action word (not a public ABI or serialized representation).
+ * Bits 0..2: action kind. For GPIO actions, bits 3..6: signal, bits 7..9:
+ * value or read-bit index. For WAIT, bits 3..18: full uint16_t delay.
+ * Returning one scalar avoids aggregate return storage on Cortex-M0.
+ */
+typedef uint32_t charlcd_parallel_action_t;
+
+#define CHARLCD_ACTION_KIND(action) ((uint8_t)((action) & 7U))
+#define CHARLCD_ACTION_SIGNAL(action) ((uint8_t)(((action) >> 3U) & 15U))
+#define CHARLCD_ACTION_VALUE(action) ((uint8_t)(((action) >> 7U) & 7U))
+#define CHARLCD_ACTION_DELAY(action) ((uint16_t)((action) >> 3U))
+
+_Static_assert(CHARLCD_ACT_READ <= 7, "Action kind must fit three bits");
+_Static_assert(CHARLCD_PARALLEL_BL <= 15, "GPIO signal must fit four bits");
 
 /* Determine controller width without retaining a redundant runtime field. */
 static charlcd_bus_width_t charlcd_parallel_width(const charlcd_parallel_config_t *config)
@@ -49,13 +57,13 @@ static uint8_t charlcd_parallel_first(const charlcd_parallel_config_t *config)
 /* Build a single immediate action without accessing hardware. */
 static charlcd_parallel_action_t charlcd_parallel_action(uint8_t kind, uint8_t pin, uint8_t value)
 {
-    return (charlcd_parallel_action_t){ .kind = kind, .signal = pin, .value = value };
+    return (uint32_t)kind | ((uint32_t)pin << 3U) | ((uint32_t)value << 7U);
 }
 
 /* Represent a physical minimum delay separately from the preceding GPIO action. */
 static charlcd_parallel_action_t charlcd_parallel_delay(uint16_t delay_us)
 {
-    return (charlcd_parallel_action_t){ .kind = CHARLCD_ACT_WAIT, .delay_us = delay_us };
+    return (uint32_t)CHARLCD_ACT_WAIT | ((uint32_t)delay_us << 3U);
 }
 
 /* Normalize a port contract violation; immediate GPIO cannot return BUSY. */
@@ -281,7 +289,7 @@ static charlcd_parallel_action_t charlcd_parallel_plan(
 
 /* Add RS setup before any transfer; the remainder of the sequence is shared. */
 static charlcd_parallel_action_t charlcd_parallel_next(
-    const charlcd_parallel_t *parallel,
+    const charlcd_parallel_config_t *config,
     uint8_t op,
     uint8_t step,
     uint16_t request
@@ -294,30 +302,32 @@ static charlcd_parallel_action_t charlcd_parallel_next(
         }
         step--;
     }
-    return charlcd_parallel_plan(parallel->config, op, step, (uint8_t)request);
+    return charlcd_parallel_plan(config, op, step, (uint8_t)request);
 }
 
 /* Execute at most one immediate GPIO callback and accumulate a read bit. */
 static charlcd_status_t charlcd_parallel_apply(
     const charlcd_parallel_config_t *config,
-    const charlcd_parallel_action_t *action,
+    charlcd_parallel_action_t action,
     uint8_t *value
 )
 {
     charlcd_status_t status;
-    switch (action->kind) {
+    switch (CHARLCD_ACTION_KIND(action)) {
         case CHARLCD_ACT_WRITE:
-            status = config->write(config->gpio_context, action->signal, action->value != 0U);
+            status = config->write(config->gpio_context, CHARLCD_ACTION_SIGNAL(action),
+                CHARLCD_ACTION_VALUE(action) != 0U);
             break;
         case CHARLCD_ACT_MODE:
-            status = config->set_mode(config->gpio_context, action->signal, action->value != 0U);
+            status = config->set_mode(config->gpio_context, CHARLCD_ACTION_SIGNAL(action),
+                CHARLCD_ACTION_VALUE(action) != 0U);
             break;
 #if CHARLCD_ENABLE_BUSY_FLAG
         case CHARLCD_ACT_READ: {
             bool level = false;
-            status = config->read(config->gpio_context, action->signal, &level);
+            status = config->read(config->gpio_context, CHARLCD_ACTION_SIGNAL(action), &level);
             if (status == CHARLCD_STATUS_OK && level) {
-                *value = (uint8_t)(*value | (uint8_t)(1U << action->value));
+                *value = (uint8_t)(*value | (uint8_t)(1U << CHARLCD_ACTION_VALUE(action)));
             }
             break;
         }
@@ -373,6 +383,19 @@ static void charlcd_parallel_finish(charlcd_parallel_t *parallel, uint8_t op)
 }
 
 #if CHARLCD_MODE == CHARLCD_MODE_BLOCKING
+/* Execute one action, including a bounded wait. */
+static charlcd_status_t charlcd_parallel_block_action(
+    const charlcd_parallel_config_t *config,
+    charlcd_parallel_action_t action,
+    uint8_t *value
+)
+{
+    const charlcd_time_t *time = config->time;
+    return CHARLCD_ACTION_KIND(action) == CHARLCD_ACT_WAIT ?
+        charlcd_parallel_port_status(time->wait_us(time->context, CHARLCD_ACTION_DELAY(action))) :
+        charlcd_parallel_apply(config, action, value);
+}
+
 /* Execute a finite sequence locally; continue best-effort cleanup after errors. */
 static charlcd_status_t charlcd_parallel_run(
     charlcd_parallel_t *parallel,
@@ -381,29 +404,26 @@ static charlcd_status_t charlcd_parallel_run(
     uint8_t *value
 )
 {
-    const charlcd_time_t *time = parallel->config->time;
     charlcd_status_t result = CHARLCD_STATUS_OK;
-    bool cleanup = op == CHARLCD_OP_ABORT || op == CHARLCD_OP_DEINIT || op == CHARLCD_OP_ERROR;
     bool skip_mode = false;
     for (uint8_t step = 0U; step < CHARLCD_PARALLEL_STEP_LIMIT; step++) {
-        charlcd_parallel_action_t action = charlcd_parallel_next(parallel, op, step, request);
-        if (action.kind == CHARLCD_ACT_DONE) {
+        charlcd_parallel_action_t action = charlcd_parallel_next(parallel->config, op, step,
+            request);
+        if (CHARLCD_ACTION_KIND(action) == CHARLCD_ACT_DONE) {
             return result;
         }
         if (skip_mode) {
             skip_mode = false;
             continue;
         }
-        charlcd_status_t status = action.kind == CHARLCD_ACT_WAIT ?
-            charlcd_parallel_port_status(time->wait_us(time->context, action.delay_us)) :
-            charlcd_parallel_apply(parallel->config, &action, value);
+        charlcd_status_t status = charlcd_parallel_block_action(parallel->config, action, value);
         if (status != CHARLCD_STATUS_OK) {
-            if (!cleanup) {
+            if (op != CHARLCD_OP_ABORT && op != CHARLCD_OP_DEINIT && op != CHARLCD_OP_ERROR) {
                 return status;
             }
             result = CHARLCD_STATUS_IO_ERROR;
             /* A failed preload must not enable an unknown output latch. */
-            skip_mode = action.kind == CHARLCD_ACT_WRITE;
+            skip_mode = CHARLCD_ACTION_KIND(action) == CHARLCD_ACT_WRITE;
         }
     }
     return CHARLCD_STATUS_IO_ERROR;
@@ -655,9 +675,9 @@ static charlcd_status_t charlcd_parallel_process(void *context, charlcd_time_us_
         return CHARLCD_STATUS_BUSY;
     }
     uint16_t request = (uint16_t)(((unsigned int)parallel->target << 8U) | parallel->value);
-    charlcd_parallel_action_t action = charlcd_parallel_next(parallel, parallel->operation,
+    charlcd_parallel_action_t action = charlcd_parallel_next(parallel->config, parallel->operation,
         parallel->io_step, request);
-    if (action.kind == CHARLCD_ACT_DONE) {
+    if (CHARLCD_ACTION_KIND(action) == CHARLCD_ACT_DONE) {
         return charlcd_parallel_complete(parallel);
     }
     parallel->io_step++;
@@ -665,19 +685,19 @@ static charlcd_status_t charlcd_parallel_process(void *context, charlcd_time_us_
         parallel->phase &= (uint8_t)~CHARLCD_PARALLEL_SKIP_MODE;
         return CHARLCD_STATUS_BUSY;
     }
-    if (action.kind == CHARLCD_ACT_WAIT) {
-        charlcd_time_us_t interval = (charlcd_time_us_t)action.delay_us +
+    if (CHARLCD_ACTION_KIND(action) == CHARLCD_ACT_WAIT) {
+        charlcd_time_us_t interval = (charlcd_time_us_t)CHARLCD_ACTION_DELAY(action) +
             parallel->config->timing.clock_guard_us;
         parallel->deadline_us = charlcd_time_make_deadline(
             charlcd_time_now(parallel->config->time), interval);
         parallel->phase |= CHARLCD_PARALLEL_WAITING;
     } else {
         charlcd_status_t status = charlcd_parallel_apply(
-            parallel->config, &action, &parallel->value);
+            parallel->config, action, &parallel->value);
         if (status != CHARLCD_STATUS_OK) {
             charlcd_parallel_error(parallel, status);
             /* Skip output activation only for a failed cleanup preload. */
-            if (action.kind == CHARLCD_ACT_WRITE &&
+            if (CHARLCD_ACTION_KIND(action) == CHARLCD_ACT_WRITE &&
                 (parallel->phase & CHARLCD_PARALLEL_CLEANUP_FAILED) != 0U) {
                 parallel->phase |= CHARLCD_PARALLEL_SKIP_MODE;
             }
