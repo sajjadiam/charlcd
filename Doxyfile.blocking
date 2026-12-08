@@ -1,0 +1,13 @@
+# Run from the repository root: doxygen Doxyfile.blocking
+# Reuse the shared documentation settings and select the blocking API.
+@INCLUDE               = Doxyfile
+
+PROJECT_BRIEF          = "Portable C11 HD44780 driver - blocking API, all features"
+OUTPUT_DIRECTORY       = build/doxygen/blocking
+
+# Replace the entire macro list; do not append a second execution mode.
+PREDEFINED             = CHARLCD_MODE=0 \
+                         CHARLCD_PARALLEL_WIDTH=12 \
+                         CHARLCD_ENABLE_BUSY_FLAG=1 \
+                         CHARLCD_ENABLE_BACKLIGHT=1 \
+                         CHARLCD_ENABLE_SHADOW_BUFFER=1
