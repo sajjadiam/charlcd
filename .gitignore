@@ -1,0 +1,32 @@
+# Out-of-source CMake builds and benchmark results.
+/build/
+/build-*/
+/benchmark-results/
+
+# Accidental in-source CMake output.
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+build.ninja
+.ninja_deps
+.ninja_log
+compile_commands.json
+
+# Compiler and linker output.
+*.o
+*.obj
+*.a
+*.lib
+*.elf
+*.map
+*.su
+*.exe
+/blocking_example
+/nonblocking_example
+/charlcd_example
+
+# Python benchmark runner caches.
+__pycache__/
+*.py[cod]
