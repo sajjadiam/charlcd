@@ -1,0 +1,157 @@
+name: CharLCD CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: charlcd-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  host:
+    name: Host (${{ matrix.compiler }}, ${{ matrix.mode }}, ${{ matrix.width }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        compiler: [gcc, clang]
+        mode: [BLOCKING, NON_BLOCKING]
+        width: ['4', '8', BOTH]
+    env:
+      CC: ${{ matrix.compiler }}
+      MODE: ${{ matrix.mode }}
+      WIDTH: ${{ matrix.width }}
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain versions
+        run: |
+          "$CC" --version
+          cmake --version
+          ninja --version
+      - name: Build and test all optional feature combinations
+        run: |
+          result=0
+          for bf in OFF ON; do
+            for bl in OFF ON; do
+              for shadow in OFF ON; do
+                dir="build/host-${bf}-${bl}-${shadow}"
+                echo "::group::BF=$bf BL=$bl Shadow=$shadow"
+                if cmake -S tests -B "$dir" -G Ninja \
+                    -DCMAKE_BUILD_TYPE=MinSizeRel \
+                    -DCHARLCD_MODE="$MODE" -DCHARLCD_PARALLEL_WIDTH="$WIDTH" \
+                    -DCHARLCD_ENABLE_BUSY_FLAG="$bf" -DCHARLCD_ENABLE_BACKLIGHT="$bl" \
+                    -DCHARLCD_ENABLE_SHADOW_BUFFER="$shadow" \
+                    -DCHARLCD_STRICT_WARNINGS=ON -DCHARLCD_TEST_SANITIZERS=UBSAN \
+                    && cmake --build "$dir" --parallel 2 \
+                    && ctest --test-dir "$dir" --output-on-failure --no-tests=error; then
+                  echo "PASS"
+                else
+                  echo "::error::Failed configuration: $MODE/$WIDTH/$bf/$bl/$shadow"
+                  result=1
+                fi
+                echo "::endgroup::"
+              done
+            done
+          done
+          exit "$result"
+
+  address-sanitizer:
+    name: ASan + UBSan (${{ matrix.profile }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: minimal
+            mode: BLOCKING
+            width: '4'
+            features: 'OFF'
+          - profile: full
+            mode: NON_BLOCKING
+            width: BOTH
+            features: 'ON'
+    env:
+      CC: clang
+      MODE: ${{ matrix.mode }}
+      WIDTH: ${{ matrix.width }}
+      FEATURES: ${{ matrix.features }}
+      ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and test with address sanitizer
+        run: |
+          clang --version
+          cmake -S tests -B build/asan -G Ninja \
+            -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DCHARLCD_MODE="$MODE" -DCHARLCD_PARALLEL_WIDTH="$WIDTH" \
+            -DCHARLCD_ENABLE_BUSY_FLAG="$FEATURES" -DCHARLCD_ENABLE_BACKLIGHT="$FEATURES" \
+            -DCHARLCD_ENABLE_SHADOW_BUFFER="$FEATURES" \
+            -DCHARLCD_STRICT_WARNINGS=ON -DCHARLCD_TEST_SANITIZERS=ASAN_UBSAN
+          cmake --build build/asan --parallel 2
+          ctest --test-dir build/asan --output-on-failure --no-tests=error
+
+  cortex-m0:
+    name: Cortex-M0 (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [BLOCKING, NON_BLOCKING]
+    env:
+      MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cross-compile every configuration (static archive only)
+        run: |
+          clang --version
+          result=0
+          for width in 4 8 BOTH; do
+            for bf in OFF ON; do
+              for bl in OFF ON; do
+                for shadow in OFF ON; do
+                  dir="build/arm-${width}-${bf}-${bl}-${shadow}"
+                  echo "::group::Width=$width BF=$bf BL=$bl Shadow=$shadow"
+                  if cmake -S . -B "$dir" -G Ninja \
+                      -DCMAKE_SYSTEM_NAME=Generic -DCMAKE_SYSTEM_PROCESSOR=arm \
+                      -DCMAKE_C_COMPILER=clang -DCMAKE_C_COMPILER_TARGET=arm-none-eabi \
+                      -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+                      '-DCMAKE_C_FLAGS=-mcpu=cortex-m0 -mthumb -ffreestanding' \
+                      -DCMAKE_BUILD_TYPE=MinSizeRel \
+                      -DCHARLCD_MODE="$MODE" -DCHARLCD_PARALLEL_WIDTH="$width" \
+                      -DCHARLCD_ENABLE_BUSY_FLAG="$bf" -DCHARLCD_ENABLE_BACKLIGHT="$bl" \
+                      -DCHARLCD_ENABLE_SHADOW_BUFFER="$shadow" -DCHARLCD_STRICT_WARNINGS=ON \
+                      && cmake --build "$dir" --parallel 2; then
+                    echo "PASS"
+                  else
+                    echo "::error::Failed ARM configuration: $MODE/$width/$bf/$bl/$shadow"
+                    result=1
+                  fi
+                  echo "::endgroup::"
+                done
+              done
+            done
+          done
+          exit "$result"
