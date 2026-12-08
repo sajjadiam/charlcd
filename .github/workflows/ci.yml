@@ -70,6 +70,29 @@ jobs:
             done
           done
           exit "$result"
+      - name: Build and smoke-test examples with features off and on
+        run: |
+          result=0
+          for features in OFF ON; do
+            dir="build/example-${features}"
+            echo "::group::Example $MODE/$WIDTH/$features"
+            if cmake -S examples -B "$dir" -G Ninja \
+                -DCMAKE_BUILD_TYPE=MinSizeRel \
+                -DCHARLCD_MODE="$MODE" -DCHARLCD_PARALLEL_WIDTH="$WIDTH" \
+                -DCHARLCD_ENABLE_BUSY_FLAG="$features" \
+                -DCHARLCD_ENABLE_BACKLIGHT="$features" \
+                -DCHARLCD_ENABLE_SHADOW_BUFFER="$features" \
+                -DCHARLCD_STRICT_WARNINGS=ON \
+                && cmake --build "$dir" --parallel 2 \
+                && ctest --test-dir "$dir" --output-on-failure --no-tests=error; then
+              echo "PASS"
+            else
+              echo "::error::Failed example: $MODE/$WIDTH/$features"
+              result=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$result"
 
   address-sanitizer:
     name: ASan + UBSan (${{ matrix.profile }})
