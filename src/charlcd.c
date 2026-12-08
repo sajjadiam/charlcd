@@ -631,22 +631,22 @@ static charlcd_status_t charlcd_block_error(charlcd_t *lcd, charlcd_status_t sta
     return status;
 }
 
-/* Execute the shared planner with a finite step count and local state. */
-static charlcd_status_t charlcd_submit(charlcd_t *lcd, charlcd_request_t r)
+/* Execute the shared planner in the caller-owned temporary request storage. */
+static charlcd_status_t charlcd_submit(charlcd_t *lcd, charlcd_request_t *r)
 {
     charlcd_limits_t limit = { .start = charlcd_time_now(lcd->config->time),
-        .budget = charlcd_budget(lcd, r.op) };
+        .budget = charlcd_budget(lcd, r->op) };
     for (unsigned int i = 0U; i < CHARLCD_PLAN_LIMIT; ++i) {
         if (charlcd_expired(lcd, &limit, false)) {
             return charlcd_block_error(lcd, CHARLCD_STATUS_TIMEOUT);
         }
-        charlcd_action_t action = charlcd_plan(lcd, &r);
+        charlcd_action_t action = charlcd_plan(lcd, r);
         if (action.kind == CHARLCD_ACT_DONE) {
-            charlcd_finish(lcd, r.op, r.parameter);
+            charlcd_finish(lcd, r->op, r->parameter);
             return CHARLCD_STATUS_OK;
         }
         charlcd_status_t status = action.kind == CHARLCD_ACT_BYTE ?
-            charlcd_block_byte(lcd, r.op, action, &limit) : charlcd_block_control(lcd, action);
+            charlcd_block_byte(lcd, r->op, action, &limit) : charlcd_block_control(lcd, action);
         if (status != CHARLCD_STATUS_OK) {
             return charlcd_block_error(lcd, status);
         }
@@ -895,12 +895,23 @@ static charlcd_status_t charlcd_cleanup_step(charlcd_t *lcd, charlcd_time_us_t n
 }
 #endif
 
+/* Keep the temporary request in the caller for blocking execution.
+ * Non-blocking submission retains only the payload and scalar fields, and
+ * keeps its existing by-value calling convention to avoid a code-size penalty.
+ * Neither implementation retains the address of the temporary request.
+ */
+#if CHARLCD_MODE == CHARLCD_MODE_BLOCKING
+#define CHARLCD_SUBMIT_REQUEST(lcd, ...) charlcd_submit((lcd), &(charlcd_request_t){ __VA_ARGS__ })
+#else
+#define CHARLCD_SUBMIT_REQUEST(lcd, ...) charlcd_submit((lcd), (charlcd_request_t){ __VA_ARGS__ })
+#endif
+
 /* Submit a scalar operation only after normal-state validation. */
 static charlcd_status_t charlcd_scalar(charlcd_t *lcd, uint8_t op, uint8_t parameter)
 {
     charlcd_status_t status = charlcd_ready(lcd);
-    return status == CHARLCD_STATUS_OK ? charlcd_submit(lcd, (charlcd_request_t){
-        .op = op, .parameter = parameter }) : status;
+    return status == CHARLCD_STATUS_OK ?
+        CHARLCD_SUBMIT_REQUEST(lcd, .op = op, .parameter = parameter) : status;
 }
 
 /* Validate the bounded row-major write before retaining any source pointer. */
@@ -939,9 +950,9 @@ static charlcd_status_t charlcd_buffer(
     if (length > remaining) {
         return CHARLCD_STATUS_OUT_OF_RANGE;
     }
-    return charlcd_submit(lcd, (charlcd_request_t){ .op = op, .data = data, .start = cell,
+    return CHARLCD_SUBMIT_REQUEST(lcd, .op = op, .data = data, .start = cell,
         .length = (uint8_t)length,
-        .total = (uint8_t)(op == CHARLCD_OP_WRITE_LINE ? remaining : length) });
+        .total = (uint8_t)(op == CHARLCD_OP_WRITE_LINE ? remaining : length));
 }
 
 /* =========================================================================
@@ -1026,7 +1037,7 @@ charlcd_status_t charlcd_init(charlcd_t *lcd)
     if (lcd->state != CHARLCD_STATE_UNINITIALIZED && lcd->state != CHARLCD_STATE_DEINITIALIZED) {
         return CHARLCD_STATUS_INVALID_ARGUMENT;
     }
-    return charlcd_submit(lcd, (charlcd_request_t){ .op = CHARLCD_OP_INIT });
+    return CHARLCD_SUBMIT_REQUEST(lcd, .op = CHARLCD_OP_INIT);
 }
 
 /* =========================================================================
@@ -1036,7 +1047,7 @@ charlcd_status_t charlcd_recover(charlcd_t *lcd)
 {
     charlcd_status_t status = charlcd_available(lcd);
     return status == CHARLCD_STATUS_OK ?
-        charlcd_submit(lcd, (charlcd_request_t){ .op = CHARLCD_OP_RECOVER }) : status;
+        CHARLCD_SUBMIT_REQUEST(lcd, .op = CHARLCD_OP_RECOVER) : status;
 }
 
 /* =========================================================================
@@ -1048,7 +1059,7 @@ charlcd_status_t charlcd_abort(charlcd_t *lcd)
     if (status != CHARLCD_STATUS_OK && status != CHARLCD_STATUS_BUSY) {
         return status;
     }
-    return charlcd_submit(lcd, (charlcd_request_t){ .op = CHARLCD_OP_ABORT });
+    return CHARLCD_SUBMIT_REQUEST(lcd, .op = CHARLCD_OP_ABORT);
 }
 
 /* =========================================================================
@@ -1058,7 +1069,7 @@ charlcd_status_t charlcd_disable(charlcd_t *lcd)
 {
     charlcd_status_t status = charlcd_available(lcd);
     return status == CHARLCD_STATUS_OK ?
-        charlcd_submit(lcd, (charlcd_request_t){ .op = CHARLCD_OP_DISABLE }) : status;
+        CHARLCD_SUBMIT_REQUEST(lcd, .op = CHARLCD_OP_DISABLE) : status;
 }
 
 /* =========================================================================
@@ -1073,7 +1084,7 @@ charlcd_status_t charlcd_deinit(charlcd_t *lcd)
     if (lcd->state == CHARLCD_STATE_ERROR) {
         return CHARLCD_STATUS_RECOVERY_REQUIRED;
     }
-    return charlcd_submit(lcd, (charlcd_request_t){ .op = CHARLCD_OP_DEINIT });
+    return CHARLCD_SUBMIT_REQUEST(lcd, .op = CHARLCD_OP_DEINIT);
 }
 
 /* =========================================================================
@@ -1106,8 +1117,8 @@ charlcd_status_t charlcd_set_cursor(charlcd_t *lcd, uint8_t row, uint8_t column)
         return CHARLCD_STATUS_OUT_OF_RANGE;
     }
     uint8_t address = charlcd_cell_address(g, (uint8_t)((unsigned int)row * g->columns + column));
-    return charlcd_submit(lcd, (charlcd_request_t){ .op = CHARLCD_OP_SET_CURSOR,
-        .parameter = address });
+    return CHARLCD_SUBMIT_REQUEST(lcd, .op = CHARLCD_OP_SET_CURSOR,
+        .parameter = address);
 }
 
 /* =========================================================================
@@ -1122,8 +1133,8 @@ charlcd_status_t charlcd_write_char(charlcd_t *lcd, uint8_t value)
     if (charlcd_address_cell(&lcd->config->geometry, lcd->ddram_address) == CHARLCD_NO_CELL) {
         return CHARLCD_STATUS_OUT_OF_RANGE;
     }
-    return charlcd_submit(lcd, (charlcd_request_t){ .op = CHARLCD_OP_WRITE_CHAR,
-        .parameter = value });
+    return CHARLCD_SUBMIT_REQUEST(lcd, .op = CHARLCD_OP_WRITE_CHAR,
+        .parameter = value);
 }
 
 /* =========================================================================
@@ -1183,8 +1194,8 @@ charlcd_status_t charlcd_create_char(
     if (lcd->config->font != CHARLCD_FONT_5X8) {
         return CHARLCD_STATUS_NOT_SUPPORTED;
     }
-    return charlcd_submit(lcd, (charlcd_request_t){ .op = CHARLCD_OP_CUSTOM_CHAR,
-        .parameter = slot, .data = bitmap });
+    return CHARLCD_SUBMIT_REQUEST(lcd, .op = CHARLCD_OP_CUSTOM_CHAR,
+        .parameter = slot, .data = bitmap);
 }
 
 #if CHARLCD_ENABLE_BACKLIGHT
@@ -1204,8 +1215,8 @@ charlcd_status_t charlcd_set_backlight(charlcd_t *lcd, bool enabled)
 #endif
         return CHARLCD_STATUS_NOT_SUPPORTED;
     }
-    return charlcd_submit(lcd, (charlcd_request_t){ .op = CHARLCD_OP_BACKLIGHT,
-        .parameter = (uint8_t)enabled });
+    return CHARLCD_SUBMIT_REQUEST(lcd, .op = CHARLCD_OP_BACKLIGHT,
+        .parameter = (uint8_t)enabled);
 }
 #endif
 
@@ -1234,8 +1245,8 @@ charlcd_status_t charlcd_update_frame(charlcd_t *lcd, const uint8_t *data, size_
         CHARLCD_DISPLAY_INCREMENT) {
         return CHARLCD_STATUS_INVALID_CONFIG;
     }
-    return charlcd_submit(lcd, (charlcd_request_t){ .op = CHARLCD_OP_SHADOW_UPDATE, .data = data,
-        .length = (uint8_t)length, .total = (uint8_t)length });
+    return CHARLCD_SUBMIT_REQUEST(lcd, .op = CHARLCD_OP_SHADOW_UPDATE, .data = data,
+        .length = (uint8_t)length, .total = (uint8_t)length);
 }
 #endif
 
