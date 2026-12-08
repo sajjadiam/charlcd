@@ -1,0 +1,53 @@
+{
+  "name": "CharLCD",
+  "version": "0.1.0",
+  "description": "Lightweight, hardware-independent C11 HD44780 character LCD driver with blocking and cooperative non-blocking modes, 4-bit and 8-bit parallel interfaces.",
+  "keywords": [
+    "hd44780",
+    "character-lcd",
+    "lcd",
+    "embedded",
+    "c11",
+    "non-blocking",
+    "gpio"
+  ],
+  "homepage": "https://sajjadiam.github.io/charlcd/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sajjadiam/charlcd.git"
+  },
+  "authors": [
+    {
+      "name": "sajjadiam",
+      "url": "https://github.com/sajjadiam",
+      "maintainer": true
+    }
+  ],
+  "license": "MIT",
+  "frameworks": "*",
+  "platforms": "*",
+  "headers": [
+    "charlcd.h",
+    "charlcd_parallel.h"
+  ],
+  "build": {
+    "srcDir": "src",
+    "includeDir": "src",
+    "srcFilter": [
+      "+<charlcd.c>",
+      "+<charlcd_parallel.c>"
+    ]
+  },
+  "export": {
+    "include": [
+      "library.json",
+      "LICENSE",
+      "README.md",
+      "CHANGELOG.md",
+      "CMakeLists.txt",
+      "src/*.c",
+      "src/*.h",
+      "docs/*.md"
+    ]
+  }
+}
