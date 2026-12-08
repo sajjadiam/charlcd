@@ -1,6 +1,7 @@
 # CharLCD
 
 [![CharLCD CI](https://github.com/sajjadiam/charlcd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sajjadiam/charlcd/actions/workflows/ci.yml)
+[![Documentation](https://github.com/sajjadiam/charlcd/actions/workflows/docs.yml/badge.svg?branch=main)](https://sajjadiam.github.io/charlcd/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A lightweight, modular, hardware-independent C11 library for HD44780-compatible
@@ -262,7 +263,11 @@ tests/        Host unit and integration tests; standalone CMake project
 examples/     Runnable virtual-port examples; standalone CMake project
 benchmarks/   Reference workload and Python measurement runner
 docs/         Architecture, usage, porting and engineering documentation
-.github/      CI workflow
+.github/      Firmware CI and documentation deployment workflows
+Doxyfile      Non-blocking documentation configuration
+Doxyfile.blocking
+build_docs.py
+check_doxygen_api.py
 .gitignore    Generated artifact exclusions
 CMakeLists.txt
 CHANGELOG.md
@@ -271,6 +276,19 @@ README.md
 ```
 
 ## Documentation
+
+The [online documentation](https://sajjadiam.github.io/charlcd/) includes
+separate API references for each build-time execution mode:
+[Blocking](https://sajjadiam.github.io/charlcd/blocking/) and
+[Non-blocking](https://sajjadiam.github.io/charlcd/nonblocking/).
+Both profiles document both parallel widths and all optional features;
+only the declarations enabled by your actual build configuration are available.
+GitHub Actions builds and audits both references before publishing.
+
+To regenerate and audit the themed references locally, install Doxygen 1.18.0
+and Python 3.10 or newer, then run `python build_docs.py` from the repository
+root. The first run downloads the pinned theme; subsequent runs reuse verified
+assets. The output is under `build/doxygen-themed/`.
 
 | Document | Purpose |
 | --- | --- |
